@@ -11,7 +11,7 @@ PKG_RELEASE:=1
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/OpenNuvoton/optee_os_ma35.git
 
-PKG_CPE_ID:=cpe:/o:linaro:op-tee
+PKG_CPE_ID:=cpe:/o:trustedfirmware:op-tee
 PKG_CPE_VERSION:=4.2
 PKG_SOURCE_DATE:=2026-09-24
 PKG_SOURCE_VERSION:=69905c848c8c1e16fff9da07d47c07ec26a4b14c
