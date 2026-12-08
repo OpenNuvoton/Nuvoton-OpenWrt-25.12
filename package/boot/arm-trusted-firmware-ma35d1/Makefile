@@ -8,7 +8,7 @@ include $(TOPDIR)/rules.mk
 #PKG_NAME:=arm-trusted-firmware
 PKG_RELEASE:=1
 
-PKG_CPE_ID:=cpe:/o:arm:trusted_firmware-a
+PKG_CPE_ID:=cpe:/o:trustedfirmware:trusted_firmware-a
 PKG_CPE_VERSION:=2.3
 
 PKG_SOURCE_PROTO:=git
