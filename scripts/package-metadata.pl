@@ -649,18 +649,41 @@ sub dump_cyclonedxsbom_json {
 	    rand(0xffff), rand(0xffff), rand(0xffff)
 	);
 
-	my $cyclonedx = {
-		bomFormat => "CycloneDX",
-		specVersion => "1.4",
-		serialNumber => "urn:uuid:$uuid",
-		version => 1,
-		metadata => {
-			timestamp => gmtime->datetime . 'Z',
-		},
-		"components" => [@components],
-	};
+	# Emit header keys in a fixed, spec-conventional order (Perl hashes are unordered)
+	my $json = JSON::PP->new->utf8->canonical;
+	return sprintf(
+		'{"$schema":"http://cyclonedx.org/schema/bom-1.6.schema.json",' .
+		'"bomFormat":"CycloneDX","specVersion":"1.6",' .
+		'"serialNumber":"urn:uuid:%s","version":1,' .
+		'"metadata":{"timestamp":"%sZ"},"components":%s}',
+		$uuid, gmtime->datetime, $json->encode([@components]));
+}
 
-	return encode_json($cyclonedx);
+# Read PKG_CPE_VERSION from the Makefile of the given package.
+# Boot components (U-Boot/TF-A/OP-TEE) built from a git tree get an
+# auto-generated PKG_VERSION like "2025.11.06~d39f0d54", which is useless for
+# CVE matching. PKG_CPE_VERSION holds the real upstream release (e.g. 2016.11)
+# and is read straight from that package's own Makefile, so multi-target trees
+# (uboot-nuc980 vs uboot-ma35d1) never pick up the wrong value.
+sub pkg_cpe_version($$) {
+	my ($pkg, $topdir) = @_;
+
+	return '' unless $pkg->{src} && $pkg->{src}{makefile};
+
+	my $makefile = $pkg->{src}{makefile};
+	$makefile = "$topdir/$makefile" if $topdir && $makefile !~ m{^/};
+
+	open my $fh, '<', $makefile or return '';
+	my $version = '';
+	while (<$fh>) {
+		if (/^\s*PKG_CPE_VERSION\s*:?=\s*(\S+)/) {
+			$version = $1;
+			last;
+		}
+	}
+	close $fh;
+
+	return $version;
 }
 
 sub gen_image_cyclonedxsbom() {
@@ -668,6 +691,19 @@ sub gen_image_cyclonedxsbom() {
 	my $imgmanifest = shift @ARGV;
 	my @components;
 	my %image_packages;
+
+	# Read kernel/U-Boot/target info from environment variables
+	# These are exported by include/image.mk when calling this script
+	my $env_kernel_version = $ENV{SBOM_LINUX_VERSION} || '';
+	my $env_kernel_patchver = $ENV{SBOM_KERNEL_PATCHVER} || '';
+	my $env_target_board = $ENV{SBOM_TARGET_BOARD} || '';
+	my $env_topdir = $ENV{SBOM_TOPDIR} || '';
+
+	# When kernel is from a custom git repo, LINUX_VERSION is a sanitized URI.
+	# Use KERNEL_PATCHVER (e.g. "6.6.93") as the real version in that case.
+	if ($env_kernel_patchver =~ /^\d+\.\d+/) {
+		$env_kernel_version = $env_kernel_patchver;
+	}
 
 	%image_packages = image_manifest_packages($imgmanifest);
 	%image_packages or exit 1;
@@ -735,6 +771,299 @@ sub gen_image_cyclonedxsbom() {
 			$type ? (type => $type) : (),
 			$version ? (version => $version) : (),
 		};
+	}
+
+	# --- Add Linux Kernel component ---
+	if ($env_kernel_version) {
+		# Check if kernel was already added from image manifest
+		my $kernel_found = 0;
+		foreach my $comp (@components) {
+			if ($comp->{name} eq 'kernel') {
+				$comp->{name} = "linux";
+				$comp->{version} = $env_kernel_version;
+				$comp->{type} = "library";
+				$comp->{cpe} = "cpe:/o:linux:linux_kernel:$env_kernel_version";
+				$kernel_found = 1;
+				last;
+			}
+		}
+		unless ($kernel_found) {
+			push @components, {
+				name => "linux",
+				version => $env_kernel_version,
+				type => "library",
+				licenses => [ { license => { name => "GPL-2.0" } } ],
+				cpe => "cpe:/o:linux:linux_kernel:$env_kernel_version",
+			};
+		}
+	}
+
+	# --- Add OpenWrt release component ---
+	# OpenWrt itself is not a package, so no PKG_CPE_ID yields this entry.
+	# NVD lists OpenWrt CVEs under cpe:2.3:o:openwrt:openwrt with the release
+	# number (VERSION_NUMBER, e.g. 25.12.6); release candidates such as
+	# 25.12.0-rc1 map to the CPE update field (25.12.0:rc1). SNAPSHOT builds
+	# have no release number and are skipped.
+	my $env_version_number = $ENV{SBOM_VERSION_NUMBER} || '';
+	my $env_version_code = $ENV{SBOM_VERSION_CODE} || '';
+	if ($env_version_number =~ /^\d+\.\d+/) {
+		my $openwrt_cpe = $env_version_number;
+		$openwrt_cpe =~ s/^(\d+\.\d+\.\d+)-(rc\d+)$/$1:$2/;
+		push @components, {
+			name => "openwrt",
+			version => $env_version_number,
+			type => "operating-system",
+			licenses => [ { license => { name => "GPL-2.0" } } ],
+			cpe => "cpe:/o:openwrt:openwrt:$openwrt_cpe",
+			$env_version_code ? (properties => [
+				{ name => "openwrt:version-code", value => $env_version_code } ]) : (),
+		};
+	}
+
+	# --- Add U-Boot bootloader component ---
+	# Auto-detect U-Boot from parsed package metadata, matching current target board
+	{
+		my $uboot_found = 0;
+		foreach my $comp (@components) {
+			if ($comp->{name} =~ /^u-boot/) {
+				$uboot_found = 1;
+				last;
+			}
+		}
+		unless ($uboot_found) {
+			my $matched_pkg;
+
+			# Collect all u-boot packages from packageinfo
+			my @uboot_pkgs;
+			foreach my $pname (sort keys %package) {
+				next unless $pname =~ /^u-boot/;
+				my $upkg = $package{$pname};
+				next unless $upkg;
+				push @uboot_pkgs, $upkg;
+			}
+
+			if ($env_target_board && @uboot_pkgs) {
+				# 1st priority: exact match u-boot-<board>
+				foreach my $upkg (@uboot_pkgs) {
+					if ($upkg->{name} eq "u-boot-$env_target_board") {
+						$matched_pkg = $upkg;
+						last;
+					}
+				}
+				# 2nd priority: name contains the board name
+				if (!$matched_pkg) {
+					foreach my $upkg (@uboot_pkgs) {
+						if ($upkg->{name} =~ /^u-boot-\Q$env_target_board\E/) {
+							$matched_pkg = $upkg;
+							last;
+						}
+					}
+				}
+				# 3rd priority: check Build-Target in src metadata
+				if (!$matched_pkg) {
+					foreach my $upkg (@uboot_pkgs) {
+						my $src = $upkg->{src};
+						if ($src && $src->{name} &&
+						    $src->{name} =~ /\Q$env_target_board\E/i) {
+							$matched_pkg = $upkg;
+							last;
+						}
+					}
+				}
+			}
+
+			# Final fallback: if only one u-boot package exists, use it
+			if (!$matched_pkg && @uboot_pkgs == 1) {
+				$matched_pkg = $uboot_pkgs[0];
+			}
+
+			if ($matched_pkg) {
+				my $uboot_version = pkg_cpe_version($matched_pkg, $env_topdir)
+					|| $matched_pkg->{version} || '';
+				$uboot_version =~ s/-r\d+$//;
+
+				my $uboot_cpe = $matched_pkg->{cpe_id} || 'cpe:/a:denx:u-boot';
+				my $uboot_license = $matched_pkg->{license} || 'GPL-2.0 GPL-2.0+';
+
+				my @ulicenses;
+				foreach my $lic (split(/\s+/, $uboot_license)) {
+					push @ulicenses, { license => { name => $lic } };
+				}
+
+				push @components, {
+					name => "uboot",
+					version => $uboot_version,
+					type => "library",
+					licenses => [ @ulicenses ],
+					cpe => "$uboot_cpe:$uboot_version",
+				};
+			}
+		}
+	}
+
+	# --- Add TF-A (ARM Trusted Firmware) component ---
+	# Auto-detect from parsed package metadata, same approach as U-Boot above.
+	# Platforms without TF-A (e.g. NUC980) simply have no matching packages.
+	{
+		my $tfa_found = 0;
+		foreach my $comp (@components) {
+			if ($comp->{name} eq 'arm-trusted-firmware') {
+				$tfa_found = 1;
+				last;
+			}
+		}
+		unless ($tfa_found) {
+			my $matched_pkg;
+
+			my @tfa_pkgs;
+			foreach my $pname (sort keys %package) {
+				next unless $pname =~ /^trusted-firmware-a/;
+				my $tpkg = $package{$pname};
+				next unless $tpkg;
+				push @tfa_pkgs, $tpkg;
+			}
+
+			if ($env_target_board && @tfa_pkgs) {
+				# 1st priority: exact match trusted-firmware-a-<board>
+				foreach my $tpkg (@tfa_pkgs) {
+					if ($tpkg->{name} eq "trusted-firmware-a-$env_target_board") {
+						$matched_pkg = $tpkg;
+						last;
+					}
+				}
+				# 2nd priority: name contains the board name
+				if (!$matched_pkg) {
+					foreach my $tpkg (@tfa_pkgs) {
+						if ($tpkg->{name} =~ /\Qtrusted-firmware-a-$env_target_board\E/) {
+							$matched_pkg = $tpkg;
+							last;
+						}
+					}
+				}
+				# 3rd priority: source package directory contains the board name
+				if (!$matched_pkg) {
+					foreach my $tpkg (@tfa_pkgs) {
+						my $src = $tpkg->{src};
+						if ($src && $src->{name} &&
+						    $src->{name} =~ /\Q$env_target_board\E/i) {
+							$matched_pkg = $tpkg;
+							last;
+						}
+					}
+				}
+			}
+
+			# Final fallback: if only one TF-A package exists, use it
+			if (!$matched_pkg && @tfa_pkgs == 1) {
+				$matched_pkg = $tfa_pkgs[0];
+			}
+
+			if ($matched_pkg) {
+				my $tfa_version = pkg_cpe_version($matched_pkg, $env_topdir)
+					|| $matched_pkg->{version} || '';
+				$tfa_version =~ s/-r\d+$//;
+
+				my $tfa_cpe = $matched_pkg->{cpe_id} || 'cpe:/o:arm:trusted_firmware-a';
+				my $tfa_license = $matched_pkg->{license} || 'BSD-3-Clause';
+
+				my @tlicenses;
+				foreach my $lic (split(/\s+/, $tfa_license)) {
+					push @tlicenses, { license => { name => $lic } };
+				}
+
+				push @components, {
+					name => "arm-trusted-firmware",
+					version => $tfa_version,
+					type => "library",
+					licenses => [ @tlicenses ],
+					cpe => "$tfa_cpe:$tfa_version",
+				};
+			}
+		}
+	}
+
+	# --- Add OP-TEE OS component ---
+	# Auto-detect from parsed package metadata, same approach as U-Boot above.
+	# Note: OP-TEE package may use a shorter target name (e.g. "optee-os-ma35"
+	# instead of "optee-os-ma35d1"), so board matching falls through to
+	# source-directory or single-package fallback.
+	# Platforms without OP-TEE (e.g. NUC980) simply have no matching packages.
+	{
+		my $optee_found = 0;
+		foreach my $comp (@components) {
+			if ($comp->{name} eq 'optee-os') {
+				$optee_found = 1;
+				last;
+			}
+		}
+		unless ($optee_found) {
+			my $matched_pkg;
+
+			my @optee_pkgs;
+			foreach my $pname (sort keys %package) {
+				next unless $pname =~ /^optee-os/;
+				my $opkg = $package{$pname};
+				next unless $opkg;
+				push @optee_pkgs, $opkg;
+			}
+
+			if ($env_target_board && @optee_pkgs) {
+				# 1st priority: exact match optee-os-<board>
+				foreach my $opkg (@optee_pkgs) {
+					if ($opkg->{name} eq "optee-os-$env_target_board") {
+						$matched_pkg = $opkg;
+						last;
+					}
+				}
+				# 2nd priority: name contains the board name
+				if (!$matched_pkg) {
+					foreach my $opkg (@optee_pkgs) {
+						if ($opkg->{name} =~ /\Qoptee-os-$env_target_board\E/) {
+							$matched_pkg = $opkg;
+							last;
+						}
+					}
+				}
+				# 3rd priority: source package directory contains the board name
+				if (!$matched_pkg) {
+					foreach my $opkg (@optee_pkgs) {
+						my $src = $opkg->{src};
+						if ($src && $src->{name} &&
+						    $src->{name} =~ /\Q$env_target_board\E/i) {
+							$matched_pkg = $opkg;
+							last;
+						}
+					}
+				}
+			}
+
+			# Final fallback: if only one optee-os package exists, use it
+			if (!$matched_pkg && @optee_pkgs == 1) {
+				$matched_pkg = $optee_pkgs[0];
+			}
+
+			if ($matched_pkg) {
+				my $optee_version = pkg_cpe_version($matched_pkg, $env_topdir)
+					|| $matched_pkg->{version} || '';
+				$optee_version =~ s/-r\d+$//;
+
+				my $optee_cpe = $matched_pkg->{cpe_id} || 'cpe:/o:linaro:op-tee';
+				my $optee_license = $matched_pkg->{license} || 'BSD-2-Clause';
+
+				my @olicenses;
+				foreach my $lic (split(/\s+/, $optee_license)) {
+					push @olicenses, { license => { name => $lic } };
+				}
+
+				push @components, {
+					name => "optee-os",
+					version => $optee_version,
+					type => "library",
+					licenses => [ @olicenses ],
+					cpe => "$optee_cpe:$optee_version",
+				};
+			}
+		}
 	}
 
 	print dump_cyclonedxsbom_json(@components);
