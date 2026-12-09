@@ -60,6 +60,7 @@ TARGET_DEVICES += 1g-spinand
 
 define Device/256m-sdcard0
   $(Device/som-sdcard)
+  SUPPORTED_DEVICES := 256m-sdcard0 256m-sdcard
   DEVICE_MODEL := SOM
   DEVICE_VARIANT := 256M DDR with SDHC 0
   DEVICE_DTS := nuvoton/ma35d1-som-256m
@@ -70,6 +71,7 @@ TARGET_DEVICES += 256m-sdcard0
 
 define Device/512m-sdcard0
   $(Device/som-sdcard)
+  SUPPORTED_DEVICES := 512m-sdcard0 512m-sdcard
   DEVICE_MODEL := SOM
   DEVICE_VARIANT := 512M DDR with SDHC 0
   DEVICE_DTS := nuvoton/ma35d1-som-512m
@@ -80,6 +82,7 @@ TARGET_DEVICES += 512m-sdcard0
 
 define Device/1g-sdcard0
   $(Device/som-sdcard)
+  SUPPORTED_DEVICES := 1g-sdcard0 1g-sdcard
   DEVICE_MODEL := SOM
   DEVICE_VARIANT := 1G DDR with SDHC 0
   DEVICE_DTS := nuvoton/ma35d1-som-1g
@@ -90,6 +93,7 @@ TARGET_DEVICES += 1g-sdcard0
 
 define Device/256m-sdcard1
   $(Device/som-sdcard)
+  SUPPORTED_DEVICES := 256m-sdcard1 256m-sdcard
   DEVICE_MODEL := SOM
   DEVICE_VARIANT := 256M DDR with SDHC 1
   DEVICE_DTS := nuvoton/ma35d1-som-256m
@@ -100,6 +104,7 @@ TARGET_DEVICES += 256m-sdcard1
 
 define Device/512m-sdcard1
   $(Device/som-sdcard)
+  SUPPORTED_DEVICES := 512m-sdcard1 512m-sdcard
   DEVICE_MODEL := SOM
   DEVICE_VARIANT := 512M DDR with SDHC 1
   DEVICE_DTS := nuvoton/ma35d1-som-512m
@@ -110,6 +115,7 @@ TARGET_DEVICES += 512m-sdcard1
 
 define Device/1g-sdcard1
   $(Device/som-sdcard)
+  SUPPORTED_DEVICES := 1g-sdcard1 1g-sdcard
   DEVICE_MODEL := SOM
   DEVICE_VARIANT := 1G DDR with SDHC 1
   DEVICE_DTS := nuvoton/ma35d1-som-1g

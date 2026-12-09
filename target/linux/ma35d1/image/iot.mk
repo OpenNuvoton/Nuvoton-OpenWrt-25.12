@@ -60,6 +60,7 @@ TARGET_DEVICES += 512m-spinand
 
 define Device/128m-sdcard0
   $(Device/iot-sdcard)
+  SUPPORTED_DEVICES := 128m-sdcard0 128m-sdcard
   DEVICE_MODEL := IoT
   DEVICE_VARIANT := 128M DDR with SDHC 0
   DEVICE_DTS := nuvoton/ma35d1-iot-128m
@@ -70,6 +71,7 @@ TARGET_DEVICES += 128m-sdcard0
 
 define Device/256m-sdcard0
   $(Device/iot-sdcard)
+  SUPPORTED_DEVICES := 256m-sdcard0 256m-sdcard
   DEVICE_MODEL := IoT
   DEVICE_VARIANT := 256M DDR with SDHC 0
   DEVICE_DTS := nuvoton/ma35d1-iot-256m
@@ -80,6 +82,7 @@ TARGET_DEVICES += 256m-sdcard0
 
 define Device/512m-sdcard0
   $(Device/iot-sdcard)
+  SUPPORTED_DEVICES := 512m-sdcard0 512m-sdcard
   DEVICE_MODEL := IoT
   DEVICE_VARIANT := 512M DDR with SDHC 0
   DEVICE_DTS := nuvoton/ma35d1-iot-512m
@@ -90,6 +93,7 @@ TARGET_DEVICES += 512m-sdcard0
 
 define Device/128m-sdcard1
   $(Device/iot-sdcard)
+  SUPPORTED_DEVICES := 128m-sdcard1 128m-sdcard
   DEVICE_MODEL := IoT
   DEVICE_VARIANT := 128M DDR with SDHC 1
   DEVICE_DTS := nuvoton/ma35d1-iot-128m
@@ -100,6 +104,7 @@ TARGET_DEVICES += 128m-sdcard1
 
 define Device/256m-sdcard1
   $(Device/iot-sdcard)
+  SUPPORTED_DEVICES := 256m-sdcard1 256m-sdcard
   DEVICE_MODEL := IoT
   DEVICE_VARIANT := 256M DDR with SDHC 1
   DEVICE_DTS := nuvoton/ma35d1-iot-256m
@@ -110,6 +115,7 @@ TARGET_DEVICES += 256m-sdcard1
 
 define Device/512m-sdcard1
   $(Device/iot-sdcard)
+  SUPPORTED_DEVICES := 512m-sdcard1 512m-sdcard
   DEVICE_MODEL := IoT
   DEVICE_VARIANT := 512M DDR with SDHC 1
   DEVICE_DTS := nuvoton/ma35d1-iot-512m

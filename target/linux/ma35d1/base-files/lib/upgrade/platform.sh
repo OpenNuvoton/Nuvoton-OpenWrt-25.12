@@ -85,7 +85,7 @@ platform_do_upgrade_sdcard() {
 	# both to detect a layout change and to place kernel/rootfs/rootfs_data
 	# when the layout did change.
 	#read the first 256 KiB (partition table area) from the image
-	get_image "$@" | dd of=/tmp/image.bs count=1 bs=512b
+	get_image_dd "$1" of=/tmp/image.bs count=1 bs=512b
 	get_partitions /tmp/image.bs image
 
 	if [ "$UPGRADE_OPT_SAVE_PARTITIONS" = "1" ]; then
@@ -120,7 +120,7 @@ platform_do_upgrade_sdcard() {
 		dd if=/tmp/image.bs of="/dev/$diskdev" bs=512 count=1 conv=fsync
 
 		# Device tree (raw, sector 5632 = 0x2c0000).
-		get_image "$@" | dd of="/dev/$diskdev" ibs=512 obs=512 skip=5632 seek=5632 count=512 conv=fsync
+		get_image_dd "$1" of="/dev/$diskdev" ibs=512 obs=512 skip=5632 seek=5632 count=512 conv=fsync
 
 		# Kernel (p2), rootfs (p3) and, for the overlay layout, rootfs_data
 		# (p4). Written by absolute LBA to the whole-disk device because the
@@ -129,7 +129,7 @@ platform_do_upgrade_sdcard() {
 		while read part start size; do
 			[ "$part" = "1" ] && continue
 			echo "Writing partition $part ($start +$size sectors)..."
-			get_image "$@" | dd of="/dev/$diskdev" ibs=512 obs=512 skip="$start" seek="$start" count="$size" conv=fsync
+			get_image_dd "$1" of="/dev/$diskdev" ibs=512 obs=512 skip="$start" seek="$start" count="$size" conv=fsync
 		done < /tmp/partmap.image
 
 		return 0
@@ -147,7 +147,7 @@ platform_do_upgrade_sdcard() {
 	# so the per-partition writes below would skip it. Copy it straight from
 	# the image to keep DTB+kernel+rootfs in sync, matching NAND/SPI-NAND OTA.
 	echo "Writing device-tree to /dev/$diskdev..."
-	get_image "$@" | dd of="/dev/$diskdev" ibs=512 obs=512 skip=5632 seek=5632 count=512 conv=fsync
+	get_image_dd "$1" of="/dev/$diskdev" ibs=512 obs=512 skip=5632 seek=5632 count=512 conv=fsync
 
 	#(disabled) write u-boot image
 	#get_image "$@" | dd of="$diskdev" bs=1024 skip=8 seek=8 count=1016 conv=fsync
@@ -167,7 +167,7 @@ platform_do_upgrade_sdcard() {
 		esac
 		if export_partdevice partdev $part; then
 			echo "Writing $imgname to /dev/$partdev..."
-			get_image "$@" | dd of="/dev/$partdev" ibs="512" obs=1M skip="$start" count="$size" conv=fsync
+			get_image_dd "$1" of="/dev/$partdev" ibs="512" obs=1M skip="$start" count="$size" conv=fsync
 		else
 			echo "Unable to find partition $part device, skipped."
 		fi

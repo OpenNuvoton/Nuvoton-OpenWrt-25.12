@@ -46,6 +46,17 @@ define Build/sdcard-img
 		$(CONFIG_TARGET_SDCARD_DATA_PARTSIZE)
 endef
 
+define Build/append-sdcard-metadata
+	$(if $(SUPPORTED_DEVICES),echo $(call metadata_json) | fwtool -I - $@)
+	sha256sum "$@" | cut -d" " -f1 > "$@.sha256sum"
+	[ ! -s "$(BUILD_KEY)" -o ! -s "$(BUILD_KEY).ucert" -o ! -s "$@" ] || { \
+		cp "$(BUILD_KEY).ucert" "$@.ucert" ;\
+		usign -S -m "$@" -s "$(BUILD_KEY)" -x "$@.sig" ;\
+		ucert -A -c "$@.ucert" -x "$@.sig" ;\
+		fwtool -S "$@.ucert" "$@" ;\
+	}
+endef
+
 define Image/Build
 	$(info "Image/Build" $(1))
 	$(call Image/Build/$(1),$(1))
@@ -123,7 +134,7 @@ define Device/som-sdcard
   #   = 0 : a single writable ext4 root (p3), no overlay.
   FILESYSTEMS := $(if $(filter 0,$(CONFIG_TARGET_SDCARD_DATA_PARTSIZE)),ext4,squashfs)
   IMAGES := sysupgrade.gz
-  IMAGE/sysupgrade.gz := sdcard-img | append-metadata | gzip
+  IMAGE/sysupgrade.gz := sdcard-img | gzip | append-sdcard-metadata
 endef
 endif
 
@@ -146,7 +157,7 @@ define Device/iot-sdcard
   #   = 0 : a single writable ext4 root (p3), no overlay.
   FILESYSTEMS := $(if $(filter 0,$(CONFIG_TARGET_SDCARD_DATA_PARTSIZE)),ext4,squashfs)
   IMAGES := sysupgrade.gz
-  IMAGE/sysupgrade.gz := sdcard-img | append-metadata | gzip
+  IMAGE/sysupgrade.gz := sdcard-img | gzip | append-sdcard-metadata
 endef
 endif
 
@@ -169,7 +180,7 @@ define Device/iotv1-sdcard
   #   = 0 : a single writable ext4 root (p3), no overlay.
   FILESYSTEMS := $(if $(filter 0,$(CONFIG_TARGET_SDCARD_DATA_PARTSIZE)),ext4,squashfs)
   IMAGES := sysupgrade.gz
-  IMAGE/sysupgrade.gz := sdcard-img | append-metadata | gzip
+  IMAGE/sysupgrade.gz := sdcard-img | gzip | append-sdcard-metadata
 endef
 endif
 
@@ -192,7 +203,7 @@ define Device/hmi-sdcard
   #   = 0 : a single writable ext4 root (p3), no overlay.
   FILESYSTEMS := $(if $(filter 0,$(CONFIG_TARGET_SDCARD_DATA_PARTSIZE)),ext4,squashfs)
   IMAGES := sysupgrade.gz
-  IMAGE/sysupgrade.gz := sdcard-img | append-metadata | gzip
+  IMAGE/sysupgrade.gz := sdcard-img | gzip | append-sdcard-metadata
 endef
 endif
 
